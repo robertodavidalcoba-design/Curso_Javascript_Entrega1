@@ -1,0 +1,10 @@
+[
+  { "id": 1, "nombre": "asiento 1", "precio": 150, "ocupado": false },
+  { "id": 2, "nombre": "asiento 2", "precio": 150, "ocupado": false },
+  { "id": 3, "nombre": "asiento 3", "precio": 150, "ocupado": false },
+  { "id": 4, "nombre": "asiento 4", "precio": 150, "ocupado": false },
+  { "id": 5, "nombre": "asiento 5", "precio": 150, "ocupado": false },
+  { "id": 6, "nombre": "asiento 6", "precio": 150, "ocupado": false },
+  { "id": 7, "nombre": "asiento 7", "precio": 150, "ocupado": false },
+  { "id": 8, "nombre": "asiento 8", "precio": 150, "ocupado": false }
+]
