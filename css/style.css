@@ -173,3 +173,33 @@ button:disabled {
     font-weight: normal;
     color: inherit;
 }
+
+.toastify.toast-error {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #f87171;
+    border-left: 6px solid #dc2626;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+    font-size: 0.9rem;
+    font-weight: bold;
+}
+
+
+.toastify.toast-exito {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #4ade80;
+    border-left: 6px solid #16a34a;
+    border-radius: 6px;
+    font-size: 0.9rem;
+}
+
+.toastify.toast-info {
+    background: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #93c5fd;
+    border-left: 6px solid #2563eb;
+    border-radius: 6px;
+    font-size: 0.9rem;
+}
