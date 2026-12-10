@@ -76,31 +76,15 @@ function mostrarFeedback(contenedor, texto, tipo = "error") {
   }, 4000);
 }
 
-setTimeout(() => {
-  avisoInfo.innerHTML = `<p class="feedback-exito">🔔 Equipaje hasta ${limiteEquipaje} kg sin recargo. Si lo superás, se suma un recargo de $${recargoExceso}.</p>`;
-}, 3000);
-
-// ------------------------------------------------------------
-// Peticiones asíncronas
-// ------------------------------------------------------------
-
-// Pausa opcional para poder ver el mensaje "Cargando..." con un JSON local (se puede borrar)
-const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+avisoInfo.innerHTML = `<p class="feedback-exito">🔔 Equipaje hasta ${limiteEquipaje} kg sin recargo. Si lo superás, se suma un recargo de $${recargoExceso}.</p>`;
 
 // Pide los asientos al archivo data.json con fetch
 async function obtenerAsientos() {
-  await esperar(1200);
-
   const respuesta = await fetch(urlAsientos);
   if (!respuesta.ok) {
     throw new Error(`No se pudo leer ${urlAsientos} (error ${respuesta.status})`);
   }
-
-  const datos = await respuesta.json();
-  if (!Array.isArray(datos)) {
-    throw new Error("El formato de data.json no es válido");
-  }
-  return datos;
+  return await respuesta.json();
 }
 
 // Simula el procesamiento del pago, con una falla del 50% de las veces
@@ -120,18 +104,14 @@ async function iniciarSimulador() {
   mostrarEstado(estadoCarga, "⏳ Cargando asientos...", "exito");
 
   try {
-    const datos = await obtenerAsientos();
-    const guardados = cargarDesdeStorage(storeKeyAsientos, []);
+    asientos = await obtenerAsientos();  
 
-    // Los asientos vienen del JSON; el estado "ocupado" se recupera del localStorage
-    asientos = datos.map((asiento) => {
-      const guardado = guardados.find((g) => g.id === asiento.id);
-      return { ...asiento, ocupado: guardado ? guardado.ocupado : false };
+    const asientosGuardados = cargarDesdeStorage(storeKeyAsientos, []);
+    asientosGuardados.forEach((asientoGuardado) => {
+      cambiarEstadoAsiento(asientoGuardado.id, asientoGuardado.ocupado);
     });
-
     notificar(`✔️ ${asientos.length} asientos cargados con éxito`, "exito");
   } catch (error) {
-    console.error(error);
     asientos = [];
     notificar(`❌ No se pudieron cargar los asientos: ${error.message}`, "error");
   } finally {
@@ -145,8 +125,15 @@ async function iniciarSimulador() {
 // Asientos
 // ------------------------------------------------------------
 
-function sumarMontos(...numeros) {
-  return numeros.reduce((acum, n) => acum + n, 0);
+function sumarMontos(...montos) {
+  return montos.reduce((acumulado, monto) => acumulado + monto, 0);
+}
+
+function cambiarEstadoAsiento(asientoId, ocupado) {
+  const asiento = asientos.find((asientoActual) => asientoActual.id === asientoId);
+  if (asiento) {
+    asiento.ocupado = ocupado;
+  }
 }
 
 function renderizarAsientos(listaAsientos) {
@@ -200,6 +187,9 @@ const excedePeso = (peso, limite) => peso > limite;
 const calcularRecargo = (pesoMaleta) =>
   excedePeso(pesoMaleta, limiteEquipaje) ? recargoExceso : 0;
 
+const calcularTotalCarrito = () =>
+  carrito.reduce((acumulado, item) => acumulado + item.total, 0);
+
 function actualizarExcesoEquipaje() {
   const peso = Number(inputPesoEquipaje.value) || 0;
   inputExcesoEquipaje.value = calcularRecargo(peso);
@@ -207,27 +197,30 @@ function actualizarExcesoEquipaje() {
 
 inputPesoEquipaje.addEventListener("input", actualizarExcesoEquipaje);
 
-function datosFormularioValidos(nombre, dni, email, peso) {
-  let valido = true;
+function obtenerErrorFormulario(nombre, dni, email, peso) {
+  const reglas = [
+    { falla: !asientoSeleccionado, mensaje: "Primero seleccioná un asiento" },
+    { falla: nombre === "" || dni === "", mensaje: "Completá nombre y DNI" },
+    { falla: !email.includes("@"), mensaje: "Ingresá un correo electrónico válido" },
+    { falla: isNaN(peso) || peso <= 0, mensaje: "El peso del equipaje debe ser mayor a 0" },
+    {
+      falla: carrito.some((item) => item.dni === dni),
+      mensaje: "Ya existe un pasaje cargado con ese DNI",
+    },
+  ];
+  const reglaIncumplida = reglas.find((regla) => regla.falla);
+  return reglaIncumplida ? reglaIncumplida.mensaje : "";
+}
 
-  if (!asientoSeleccionado) {
-    mostrarFeedback(mensajeForm, "Primero seleccioná un asiento", "error");
-    valido = false;
-  } else if (nombre === "" || dni === "") {
-    mostrarFeedback(mensajeForm, "Completá nombre y DNI", "error");
-    valido = false;
-  } else if (!email.includes("@")) {
-    mostrarFeedback(mensajeForm, "Ingresá un correo electrónico válido", "error");
-    valido = false;
-  } else if (isNaN(peso) || peso <= 0) {
-    mostrarFeedback(mensajeForm, "El peso del equipaje debe ser mayor a 0", "error");
-    valido = false;
-  } else if (carrito.some((item) => item.dni === dni)) {
-    mostrarFeedback(mensajeForm, "Ya existe un pasaje cargado con ese DNI", "error");
-    valido = false;
+function datosFormularioValidos(nombre, dni, email, peso) {
+  const mensajeError = obtenerErrorFormulario(nombre, dni, email, peso);
+  const esValido = mensajeError === "";
+
+  if (!esValido) {
+    mostrarFeedback(mensajeForm, mensajeError, "error");
   }
 
-  return valido;
+  return esValido;
 }
 
 function agregarAlCarrito() {
@@ -243,7 +236,7 @@ function agregarAlCarrito() {
       precio: precioAsiento,
     } = asientoSeleccionado;
 
-    const recargo = Number(inputExcesoEquipaje.value) || calcularRecargo(peso);
+    const recargo = calcularRecargo(peso);
     const totalPasaje = sumarMontos(precioAsiento, recargo);
     const item = {
       asientoId,
@@ -253,15 +246,14 @@ function agregarAlCarrito() {
       email,
       pesoEquipaje: peso,
       recargo,
-      total: totalPasaje,
+      total: sumarMontos(precioAsiento, recargo),
     };
 
-    carrito = [...carrito, item];
-    asientos = asientos.map((a) => (a.id === asientoId ? { ...a, ocupado: true } : a));
+    carrito.push(item);
+    cambiarEstadoAsiento(asientoId, true);
 
     sincronizarEstado();
     notificar(`Pasaje para ${item.pasajero} agregado al carrito.`, "exito");
-    console.log("Pasaje agregado:", item);
 
     limpiarFormulario();
     renderizarAsientos(asientos);
@@ -271,7 +263,8 @@ function agregarAlCarrito() {
 
 function quitarDelCarrito(asientoId) {
   carrito = carrito.filter((item) => item.asientoId !== asientoId);
-  asientos = asientos.map((a) => (a.id === asientoId ? { ...a, ocupado: false } : a));
+  cambiarEstadoAsiento(asientoId, false);
+
 
   sincronizarEstado();
   notificar(`Se quitó el asiento N° ${asientoId} del carrito.`, "info");
@@ -303,9 +296,8 @@ function renderizarCarrito() {
     boton.addEventListener("click", () => quitarDelCarrito(item.asientoId));
   });
 
-  const preciosCarrito = carrito.map((item) => item.total);
-  const totalCarrito = sumarMontos(...preciosCarrito);
-
+  const totalCarrito = calcularTotalCarrito();
+  
   spanTotal.textContent = totalCarrito;
   inputPrecio.value = totalCarrito > 0 ? totalCarrito : "";
 }
@@ -317,66 +309,67 @@ function limpiarFormulario() {
   labelAsiento.innerHTML = `Asiento seleccionado: <span class="asiento-inactivo">Ninguno</span>`;
 }
 
+async function procesarReserva() {
+  const totalIngresado = Number(inputPrecio.value);
+  const totalFinal = totalIngresado > 0 ? totalIngresado : calcularTotalCarrito();
+  const cantidadCuotas = Number(selectCuotas.value);
+  const valorCuota = (totalFinal / cantidadCuotas).toFixed(2);
 
-async function confirmarReserva() {
-  if (carrito.length === 0) {
-    notificar("El carrito está vacío", "error");
-  } else {
-    const totalIngresado = Number(inputPrecio.value);
-    const totalCarrito = sumarMontos(...carrito.map((item) => item.total));
-    const totalFinal = totalIngresado > 0 ? totalIngresado : totalCarrito;
-    const cantidadCuotas = Number(selectCuotas.value);
-    const valorCuota = (totalFinal / cantidadCuotas).toFixed(2);
+  const listaNumeros = [];
+  for (const item of carrito) {
+    listaNumeros.push(`N° ${item.asientoId}`);
+  }
+  const numerosAsientosTexto = listaNumeros.join(", ");
 
-    let numerosAsientosTexto = "";
-    const listaNumeros = [];
-    for (const item of carrito) {
-      const etiqueta = `N° ${item.asientoId}`;
-      listaNumeros.push(etiqueta);
-      numerosAsientosTexto += numerosAsientosTexto === "" ? etiqueta : `, ${etiqueta}`;
-    }
+  botonConfirmar.disabled = true;
+  mostrarEstado(estadoPago, "⏳ Procesando pago...", "exito");
 
-    botonConfirmar.disabled = true;
-    mostrarEstado(estadoPago, "⏳ Procesando pago...", "exito");
+  try {
+    await procesarPago(totalFinal);
 
-    try {
-      await procesarPago(totalFinal);
+    sessionStorage.setItem(
+      sessionKeyUltimaReserva,
+      JSON.stringify({
+        asientos: listaNumeros,
+        total: totalFinal,
+        cuotas: cantidadCuotas,
+        valorCuota,
+      })
+    );
 
-      sessionStorage.setItem(
-        sessionKeyUltimaReserva,
-        JSON.stringify({
-          asientos: listaNumeros,
-          total: totalFinal,
-          cuotas: cantidadCuotas,
-          valorCuota,
-        })
-      );
+    reservas.push(...carrito);
+    carrito = [];
+    sincronizarEstado();
 
-      reservas = [...reservas, ...carrito];
-      carrito = [];
-      sincronizarEstado();
+    renderizarAsientos(asientos);
+    renderizarCarrito();
 
-      renderizarAsientos(asientos);
-      renderizarCarrito();
-
-      Swal.fire({
-        icon: "success",
-        title: "¡Reserva confirmada!",
-        html: `
-          <p>Asientos: ${numerosAsientosTexto}</p>
-          <p>Total: $${totalFinal}</p>
-          <p>${cantidadCuotas} cuotas de $${valorCuota}</p>`,
-        confirmButtonText: "Aceptar",
-      });
-    } catch (error) {
-      console.error(error);
-      notificar(`❌ No se pudo procesar el pago: ${error.message}`, "error");
-    } finally {
-      limpiarEstado(estadoPago);
-      botonConfirmar.disabled = false;
-    }
+    Swal.fire({
+      icon: "success",
+      title: "¡Reserva confirmada!",
+      html: `
+        <p>Asientos: ${numerosAsientosTexto}</p>
+        <p>Total: $${totalFinal}</p>
+        <p>${cantidadCuotas} cuotas de $${valorCuota}</p>`,
+      confirmButtonText: "Aceptar",
+    });
+  } catch (error) {
+    mostrarFeedback(estadoPago, `❌ ${error.message}`, "error");
+    notificar(`❌ No se pudo procesar el pago: ${error.message}`, "error");
+  } finally {
+    limpiarEstado(estadoPago);
+    botonConfirmar.disabled = false;
   }
 }
+
+function confirmarReserva() {
+  if (carrito.length > 0) {
+    procesarReserva();
+  } else {
+    notificar("El carrito está vacío", "error");
+  }
+}
+
 
 async function reiniciarSistema() {
   const { isConfirmed } = await Swal.fire({
