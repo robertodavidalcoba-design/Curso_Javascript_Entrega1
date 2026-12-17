@@ -1,35 +1,14 @@
-const precioBase = 150.0;
 const recargoExceso = 50.0;
 const limiteEquipaje = 23.0;
-const urlAsientos = "./data/data.json";
-const storeKeyCarrito = "flyCarrito";
-const storeKeyAsientos = "flyAsientos";
-const sessionKeyUltimaReserva = "flyUltimaReserva";
-const storeKeyReservas = "flyReservas";
 
-function cargarDesdeStorage(clave, valorPorDefecto) {
-  try {
-    return JSON.parse(localStorage.getItem(clave)) || valorPorDefecto;
-  } catch {
-    return valorPorDefecto;
-  }
-}
-
-function guardarEnStorage(clave, datos) {
-  localStorage.setItem(clave, JSON.stringify(datos));
-}
-
-function sincronizarEstado() {
-  guardarEnStorage(storeKeyCarrito, carrito);
-  guardarEnStorage(storeKeyAsientos, asientos);
-  guardarEnStorage(storeKeyReservas, reservas);
-}
-
-let reservas = cargarDesdeStorage(storeKeyReservas, []);
 let asientos = [];
+let asientosPorRuta = {};
 let carrito = cargarDesdeStorage(storeKeyCarrito, []);
+let rutaActual = carrito[0]?.ruta || null;
+let cantidadPasajeros = carrito.length;
 let asientoSeleccionado = null;
-let timerFeedback = {};
+let pagoEnCurso = false;
+const timerFeedback = {};
 
 const contenedorAsientos = document.getElementById("pasajeros-container");
 const formPasajero = document.getElementById("form-pasajero");
@@ -38,17 +17,28 @@ const labelAsiento = document.getElementById("label-asiento-seleccionado");
 const listaCarrito = document.getElementById("carrito-lista");
 const spanTotal = document.getElementById("carrito-total");
 const botonAgregar = document.getElementById("AgregarCarro");
+const inputNombre = document.getElementById("nombre-pasajero");
+const inputDni = document.getElementById("dni-pasajero");
+const inputEmail = document.getElementById("email-pasajero");
 const inputPesoEquipaje = document.getElementById("peso-equipaje");
 const inputExcesoEquipaje = document.getElementById("exceso-equipaje");
 const botonConfirmar = document.getElementById("confirmar-reserva");
 const selectCuotas = document.getElementById("cuotas");
 const mensajeForm = document.getElementById("edicion-pasajeros");
-const feedbackCarrito = document.getElementById("feedback-carrito");
 const botonReiniciar = document.getElementById("reiniciar-sistema");
 const avisoInfo = document.getElementById("aviso-info");
 const estadoCarga = document.getElementById("estado-carga");
 const estadoPago = document.getElementById("estado-pago");
 const contadorLibres = document.getElementById("contador-libres");
+const selectOrigen = document.getElementById("origen-vuelo");
+const selectDestino = document.getElementById("destino-vuelo");
+const botonSumar = document.getElementById("plus-button");
+const botonRestar = document.getElementById("minus-button");
+const spanContador = document.getElementById("counter");
+const textoValorCuota = document.getElementById("valor-cuota");
+const listaReservas = document.getElementById("reservas-lista");
+
+
 
 function notificar(texto, tipo = "exito") {
   Toastify({
@@ -60,8 +50,8 @@ function notificar(texto, tipo = "exito") {
   }).showToast();
 }
 
-function mostrarEstado(estadoCarga,texto, tipo = "exito") {
-  estadoCarga.innerHTML = `<p class="feedback-${tipo}">${texto}</p>`;
+function mostrarEstado(contenedor, texto, tipo = "exito") {
+  contenedor.innerHTML = `<p class="feedback-${tipo}">${texto}</p>`;
 }
 
 function limpiarEstado(contenedor) {
@@ -71,200 +61,320 @@ function limpiarEstado(contenedor) {
 function mostrarFeedback(contenedor, texto, tipo = "error") {
   mostrarEstado(contenedor, texto, tipo);
   clearTimeout(timerFeedback[contenedor.id]);
-  timerFeedback[contenedor.id] = setTimeout(() => {
-    limpiarEstado(contenedor);
-  }, 4000);
+  timerFeedback[contenedor.id] = setTimeout(() => limpiarEstado(contenedor), 4000);
+}
+
+function escaparHtml(texto) {
+  const nodo = document.createElement("div");
+  nodo.textContent = texto;
+  return nodo.innerHTML;
+}
+
+function buscarPrimerError(validaciones) {
+  const encontrada = validaciones.find(({ falla }) => falla);
+  return encontrada ? encontrada.mensaje : "";
+}
+
+function restaurarDestino() {
+  if (!rutaActual) return;
+  const [origen, destino] = rutaActual.split("-");
+  selectOrigen.value = origen;
+  selectDestino.value = destino;
 }
 
 avisoInfo.innerHTML = `<p class="feedback-exito">🔔 Equipaje hasta ${limiteEquipaje} kg sin recargo. Si lo superás, se suma un recargo de $${recargoExceso}.</p>`;
 
-// Pide los asientos al archivo data.json con fetch
-async function obtenerAsientos() {
-  const respuesta = await fetch(urlAsientos);
-  if (!respuesta.ok) {
-    throw new Error(`No se pudo leer ${urlAsientos} (error ${respuesta.status})`);
+function sincronizarEstado() {
+  if (carrito.length > 0) {
+    guardarEnStorage(storeKeyCarrito, carrito);
+  } else {
+    borrarDelStorage(storeKeyCarrito);
   }
-  return await respuesta.json();
+
+  if (rutaActual) {
+    asientosPorRuta[rutaActual] = asientos;
+    guardarEnStorage(obtenerClaveStorageAsientos(rutaActual), asientos);
+  }
 }
 
-// Simula el procesamiento del pago, con una falla del 50% de las veces
-function procesarPago(total) {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      if (Math.random() < 0.5) {
-        reject(new Error("Pago rechazado por el banco"));
-      } else {
-        resolve({ aprobado: true, monto: total });
-      }
-    }, 2000);
+function recuperarOcupados(ruta, listaAsientos){ 
+  const asientosGuardados = cargarDesdeStorage(obtenerClaveStorageAsientos(ruta), []);
+
+  asientosGuardados.forEach((asientoGuardado) => {
+    const asiento = listaAsientos.find(({ id }) => id === asientoGuardado.id);
+    if (asiento) {
+      asiento.ocupado = asientoGuardado.ocupado;
+    }
   });
+
+  return listaAsientos;
 }
 
-async function iniciarSimulador() {
-  mostrarEstado(estadoCarga, "⏳ Cargando asientos...", "exito");
-
-  try {
-    asientos = await obtenerAsientos();  
-
-    const asientosGuardados = cargarDesdeStorage(storeKeyAsientos, []);
-    asientosGuardados.forEach((asientoGuardado) => {
-      cambiarEstadoAsiento(asientoGuardado.id, asientoGuardado.ocupado);
-    });
-    notificar(`✔️ ${asientos.length} asientos cargados con éxito`, "exito");
-  } catch (error) {
-    asientos = [];
-    notificar(`❌ No se pudieron cargar los asientos: ${error.message}`, "error");
-  } finally {
-    limpiarEstado(estadoCarga);
-    renderizarAsientos(asientos);
-    renderizarCarrito();
-  }
-}
-
-// ------------------------------------------------------------
-// Asientos
-// ------------------------------------------------------------
-
-function sumarMontos(...montos) {
-  return montos.reduce((acumulado, monto) => acumulado + monto, 0);
-}
 
 function cambiarEstadoAsiento(asientoId, ocupado) {
-  const asiento = asientos.find((asientoActual) => asientoActual.id === asientoId);
+  const asiento = asientos.find(({ id }) => id === asientoId);
   if (asiento) {
     asiento.ocupado = ocupado;
   }
 }
 
-function renderizarAsientos(listaAsientos) {
-  let libres = 0;
-  let html = "";
+async function iniciarSimulador() {
+  mostrarEstado(estadoCarga, "⏳ Cargando asientos...");
 
-  listaAsientos.forEach((asiento) => {
-    if (!asiento.ocupado) {
-      libres += 1;
+  try {
+    for (const ruta in rutasAsientos) {
+      const url = rutasAsientos[ruta];
+      const listaAsientos = await obtenerAsientos(url);
+      asientosPorRuta[ruta] = recuperarOcupados(ruta, listaAsientos);
     }
 
-    const esSeleccionado = asientoSeleccionado && asientoSeleccionado.id === asiento.id;
-    const claseEstado = asiento.ocupado ? "asiento-comprado" : esSeleccionado ? "asiento-seleccionado" : "";
-    html += `
+    // Si quedó un carrito guardado, se retoma su ruta
+    if (rutaActual) {
+      asientos = asientosPorRuta[rutaActual];
+      restaurarDestino();
+    }
+
+    notificar("✔️ Vuelos cargados con éxito");
+  } catch (error) {
+    asientos = [];
+    Swal.fire({
+      icon: "error",
+      title: "No se pudieron cargar los asientos",
+      text: error.message,
+    });
+  } finally {
+    limpiarEstado(estadoCarga);
+    renderizarAsientos(asientos);
+    renderizarCarrito();
+    renderizarReservas(); 
+  }
+}
+
+function actualizarContador() {
+  spanContador.textContent = cantidadPasajeros;
+}
+
+function actualizarValorCuota() {
+  const total = calcularTotalCarrito();
+  const cantidadCuotas = Number(selectCuotas.value);
+  textoValorCuota.textContent =
+    total > 0 ? `${cantidadCuotas} cuotas de $${(total / cantidadCuotas).toFixed(2)}` : "";
+}
+
+const obtenerCapacidadRuta = (ruta) => {
+  const listaAsientos = asientosPorRuta[ruta];
+  let capacidad = 0;
+
+  if (listaAsientos) {
+    const libres = listaAsientos.filter(({ ocupado }) => !ocupado).length;
+    const enCarrito = ruta === rutaActual ? carrito.length : 0;
+    capacidad = libres + enCarrito;
+  }
+
+  return capacidad;
+};
+
+const sumarPasajero = () => {
+  const capacidad = obtenerCapacidadRuta(obtenerRuta());
+
+  if (cantidadPasajeros < capacidad) {
+    cantidadPasajeros++;
+    actualizarContador();
+  } else {
+    notificar(`No hay más asientos disponibles en este ruta (máximo ${capacidad})`, "error");
+  }
+};
+
+botonSumar.addEventListener("click", sumarPasajero);
+
+botonRestar.addEventListener("click", () => {
+  if (cantidadPasajeros > carrito.length) {
+    cantidadPasajeros--;
+    actualizarContador();
+  } else {
+    notificar("Bajar la cantidad no es posible, debe ser positiva ", "error");
+  }
+});
+
+const obtenerRuta = () => `${selectOrigen.value}-${selectDestino.value}`;
+const hayCarritoDeOtraRuta = (ruta) => carrito.length > 0 && rutaActual && ruta !== rutaActual;
+
+function obtenerErrorBusqueda(ruta) {
+  return buscarPrimerError([
+    {
+      falla: cantidadPasajeros <= 0,
+      mensaje: "Debes seleccionar la cantidad de pasajes que quieres comprar",
+    },
+    {
+      falla: !asientosPorRuta[ruta],
+      mensaje: "Los asientos de esa ruta no están disponibles",
+    },
+    {
+      falla: cantidadPasajeros > obtenerCapacidadRuta(ruta),
+      mensaje: `Solo hay ${obtenerCapacidadRuta(ruta)} asientos disponibles en esta ruta. Reducí la cantidad de pasajeros.`,
+
+    },
+    {
+      falla: hayCarritoDeOtraRuta(ruta),
+      mensaje: "Tenés pasajes en el carrito para otra ruta. Confirmá la reserva o quitalos primero.",
+    },
+  ]);
+}
+
+function buscarVuelos() {
+  const ruta = obtenerRuta();
+  const error = obtenerErrorBusqueda(ruta);
+
+  if (hayCarritoDeOtraRuta(ruta)) {
+    restaurarDestino();
+  }
+
+  if (error === "") {
+    rutaActual = ruta;
+    asientos = asientosPorRuta[ruta];
+    limpiarFormulario();
+    renderizarAsientos(asientos);
+    renderizarReservas();
+  } else {
+    notificar(error, "error");
+  }
+}
+
+function renderizarAsientos(listaAsientos) {
+  const asientosLibres = listaAsientos.filter(({ ocupado }) => !ocupado).length;
+  const html = listaAsientos
+    .map(({ id, nombre, precio, ocupado }) => {
+      const esSeleccionado = asientoSeleccionado && asientoSeleccionado.id === id;
+      let claseEstado = "";
+      if (ocupado) claseEstado = "asiento-comprado";
+      if (esSeleccionado) claseEstado = "asiento-seleccionado";
+
+      return `
       <div class="tarjeta-asiento ${claseEstado}">
-        <h3>${asiento.nombre}</h3>
-        <p>Precio: $${asiento.precio}</p>
-        <button type="button" class="btn-seleccionar" ${asiento.ocupado ? "disabled" : ""}>
-          ${asiento.ocupado ? "Ocupado" : "Seleccionar"}
+        <h3>${nombre}</h3>
+        <p>Precio: $${precio}</p>
+        <button type="button" class="btn-seleccionar" data-id="${id}" ${ocupado ? "disabled" : ""}>
+          ${ocupado ? "Ocupado" : "Seleccionar"}
         </button>
       </div>`;
-  });
+    })
+    .join("");
+  contadorLibres.textContent = asientosLibres;
+  contenedorAsientos.innerHTML =
+    html || `<p>Elegí la cantidad de pasajeros y presioná Buscar para ver los asientos.</p>`;
+}
 
-  contadorLibres.textContent = libres;
-  contenedorAsientos.innerHTML = html || `<p class="feedback-error">No hay asientos para mostrar.</p>`;
-
-  const botones = contenedorAsientos.querySelectorAll(".btn-seleccionar");
-  botones.forEach((boton, indice) => {
-    const asiento = listaAsientos[indice];
-    if (!asiento.ocupado) {
-      boton.addEventListener("click", () => seleccionarAsiento(asiento));
-    }
-  });
+function obtenerErrorSeleccion() {
+  return buscarPrimerError([
+    {
+      falla: cantidadPasajeros === 0,
+      mensaje: "Primero indicá la cantidad de pasajeros",
+    },
+    {
+      falla: carrito.length >= cantidadPasajeros,
+      mensaje: `Ya cargaste los ${cantidadPasajeros} pasajeros. Aumentá la cantidad si querés agregar otro.`,
+    },
+  ]);
 }
 
 function seleccionarAsiento(asiento) {
-  asientoSeleccionado = asiento;
-  const { id, nombre, precio } = asiento;
+  const error = obtenerErrorSeleccion();
 
-  labelAsiento.innerHTML = `Asiento seleccionado: <span class="asiento-activo">N° ${id} (${nombre}) - $${precio}</span>`;
-  inputPrecio.value = precio;
-  renderizarAsientos(asientos);
-}
+  if (error === "") {
+    const { id, nombre, precio } = asiento;
+    asientoSeleccionado = asiento;
+    labelAsiento.innerHTML = `Asiento seleccionado: <span class="asiento-activo">N° ${id} (${nombre}) - $${precio}</span>`;
+    renderizarAsientos(asientos);
+  } else {
+    notificar(error, "error");
+  }
+}  
 
-// ------------------------------------------------------------
-// Carrito
-// ------------------------------------------------------------
+contenedorAsientos.addEventListener("click", (evento) => {
+  const boton = evento.target.closest(".btn-seleccionar");
+  const asiento = boton ? asientos.find(({ id }) => id === Number(boton.dataset.id)) : null;
 
-const excedePeso = (peso, limite) => peso > limite;
+  if (asiento && !asiento.ocupado) {
+    seleccionarAsiento(asiento);
+  }
+});
 
-const calcularRecargo = (pesoMaleta) =>
-  excedePeso(pesoMaleta, limiteEquipaje) ? recargoExceso : 0;
+const sumarMontos = (...montos) => montos.reduce((acumulado, monto) => acumulado + monto, 0);
 
-const calcularTotalCarrito = () =>
-  carrito.reduce((acumulado, item) => acumulado + item.total, 0);
+const calcularTotalCarrito = () => carrito.reduce((acumulado, { total }) => acumulado + total, 0);
 
-function actualizarExcesoEquipaje() {
-  const peso = Number(inputPesoEquipaje.value) || 0;
-  inputExcesoEquipaje.value = calcularRecargo(peso);
-}
+const calcularRecargo = (pesoEquipaje) => (pesoEquipaje > limiteEquipaje ? recargoExceso : 0);
 
-inputPesoEquipaje.addEventListener("input", actualizarExcesoEquipaje);
+inputPesoEquipaje.addEventListener("input", () => {
+  inputExcesoEquipaje.value = calcularRecargo(Number(inputPesoEquipaje.value) || 0);
+});
 
-function obtenerErrorFormulario(nombre, dni, email, peso) {
-  const reglas = [
+
+function obtenerErrorFormulario({ nombre, dni, email, peso }) {
+  return buscarPrimerError([
+    {
+      falla: carrito.length >= cantidadPasajeros,
+      mensaje: "Ya cargaste todos los pasajeros indicados",
+    },
     { falla: !asientoSeleccionado, mensaje: "Primero seleccioná un asiento" },
     { falla: nombre === "" || dni === "", mensaje: "Completá nombre y DNI" },
     { falla: !email.includes("@"), mensaje: "Ingresá un correo electrónico válido" },
     { falla: isNaN(peso) || peso <= 0, mensaje: "El peso del equipaje debe ser mayor a 0" },
     {
-      falla: carrito.some((item) => item.dni === dni),
+      falla: carrito.some((pasaje) => pasaje.dni === dni),
       mensaje: "Ya existe un pasaje cargado con ese DNI",
     },
-  ];
-  const reglaIncumplida = reglas.find((regla) => regla.falla);
-  return reglaIncumplida ? reglaIncumplida.mensaje : "";
+  ]);
 }
 
-function datosFormularioValidos(nombre, dni, email, peso) {
-  const mensajeError = obtenerErrorFormulario(nombre, dni, email, peso);
-  const esValido = mensajeError === "";
+function registrarPasaje({ nombre, dni, email, peso }) {
+  const { id: asientoId, nombre: asientoNombre, precio: precioAsiento } = asientoSeleccionado;
+  const recargo = calcularRecargo(peso);
 
-  if (!esValido) {
-    mostrarFeedback(mensajeForm, mensajeError, "error");
-  }
+  const pasaje = {
+    ruta: rutaActual,
+    asientoId,
+    asiento: asientoNombre,
+    pasajero: nombre,
+    dni,
+    email,
+    pesoEquipaje: peso,
+    recargo,
+    total: sumarMontos(precioAsiento, recargo),
+  };
 
-  return esValido;
+  carrito.push(pasaje);
+  cambiarEstadoAsiento(asientoId, true);
+
+  sincronizarEstado();
+  notificar(`Pasaje para ${pasaje.pasajero} agregado al carrito.`);
+
+  limpiarFormulario();
+  renderizarAsientos(asientos);
+  renderizarCarrito();
 }
+
 
 function agregarAlCarrito() {
-  const nombre = document.getElementById("nombre-pasajero").value.trim().toUpperCase();
-  const dni = document.getElementById("dni-pasajero").value.trim();
-  const email = document.getElementById("email-pasajero").value.trim();
-  const peso = Number(document.getElementById("peso-equipaje").value);
+  const datosPasajero = {
+    nombre: inputNombre.value.trim().toUpperCase(),
+    dni: inputDni.value.trim(),
+    email: inputEmail.value.trim(),
+    peso: Number(inputPesoEquipaje.value),
+  };
 
-  if (datosFormularioValidos(nombre, dni, email, peso)) {
-    const {
-      id: asientoId,
-      nombre: asientoNombre,
-      precio: precioAsiento,
-    } = asientoSeleccionado;
-
-    const recargo = calcularRecargo(peso);
-    const totalPasaje = sumarMontos(precioAsiento, recargo);
-    const item = {
-      asientoId,
-      asiento: asientoNombre,
-      pasajero: nombre,
-      dni,
-      email,
-      pesoEquipaje: peso,
-      recargo,
-      total: sumarMontos(precioAsiento, recargo),
-    };
-
-    carrito.push(item);
-    cambiarEstadoAsiento(asientoId, true);
-
-    sincronizarEstado();
-    notificar(`Pasaje para ${item.pasajero} agregado al carrito.`, "exito");
-
-    limpiarFormulario();
-    renderizarAsientos(asientos);
-    renderizarCarrito();
+  const error = obtenerErrorFormulario(datosPasajero);
+  if (error === "") {
+    registrarPasaje(datosPasajero);
+  } else {
+    mostrarFeedback(mensajeForm, error);
   }
 }
+  
 
 function quitarDelCarrito(asientoId) {
-  carrito = carrito.filter((item) => item.asientoId !== asientoId);
+  carrito = carrito.filter((pasaje) => pasaje.asientoId !== asientoId);
   cambiarEstadoAsiento(asientoId, false);
-
 
   sincronizarEstado();
   notificar(`Se quitó el asiento N° ${asientoId} del carrito.`, "info");
@@ -274,33 +384,30 @@ function quitarDelCarrito(asientoId) {
 }
 
 function renderizarCarrito() {
-  let html = "";
+  const html = carrito
+    .map(({ asientoId, pasajero, total, recargo }) => {
+      const detalleRecargo = recargo > 0 ? ` (incluye recargo $${recargo})` : "";
 
-  carrito.forEach(({ asientoId, pasajero, total, recargo }) => {
-    const detalleRecargo = recargo > 0 ? ` (incluye recargo $${recargo})` : "";
-
-    html += `
+      return `
       <li class="item-carrito">
-        <span>
-          Asiento N° ${asientoId} | ${pasajero} | $${total}${detalleRecargo}
-        </span>
-        <button type="button" class="btn-quitar">Quitar</button>
+        <span>Asiento N° ${asientoId} | ${escaparHtml(pasajero)} | $${total}${detalleRecargo}</span>
+        <button type="button" class="btn-quitar" data-id="${asientoId}">Quitar</button>
       </li>`;
-  });
+    })
+    .join("");
 
   listaCarrito.innerHTML = html;
 
-  const botonesQuitar = listaCarrito.querySelectorAll(".btn-quitar");
-  botonesQuitar.forEach((boton, indice) => {
-    const item = carrito[indice];
-    boton.addEventListener("click", () => quitarDelCarrito(item.asientoId));
-  });
-
   const totalCarrito = calcularTotalCarrito();
-  
   spanTotal.textContent = totalCarrito;
   inputPrecio.value = totalCarrito > 0 ? totalCarrito : "";
+  actualizarValorCuota();
 }
+
+listaCarrito.addEventListener("click", (evento) => {
+  const boton = evento.target.closest(".btn-quitar");
+  if (boton) quitarDelCarrito(Number(boton.dataset.id));
+});
 
 function limpiarFormulario() {
   formPasajero.reset();
@@ -309,56 +416,67 @@ function limpiarFormulario() {
   labelAsiento.innerHTML = `Asiento seleccionado: <span class="asiento-inactivo">Ninguno</span>`;
 }
 
+
+function renderizarReservas() {
+  const reservas = rutaActual ? cargarDesdeStorage(obtenerClaveStorageReservas(rutaActual), []) : [];
+
+  listaReservas.innerHTML = reservas
+    .map(({ asientoId, pasajero, total }) => `<li>Asiento N° ${asientoId} | ${escaparHtml(pasajero)} | $${total}</li>`)
+    .join("");
+}
+
+function bloquearAcciones(bloqueado) {
+  pagoEnCurso = bloqueado;
+  botonConfirmar.disabled = bloqueado;
+  botonReiniciar.disabled = bloqueado;
+  botonAgregar.disabled = bloqueado;
+}
+
 async function procesarReserva() {
-  const totalIngresado = Number(inputPrecio.value);
-  const totalFinal = totalIngresado > 0 ? totalIngresado : calcularTotalCarrito();
+  const totalFinal = calcularTotalCarrito();
   const cantidadCuotas = Number(selectCuotas.value);
   const valorCuota = (totalFinal / cantidadCuotas).toFixed(2);
+  const numerosAsientos = carrito.map(({ asientoId }) => `N° ${asientoId}`);
 
-  const listaNumeros = [];
-  for (const item of carrito) {
-    listaNumeros.push(`N° ${item.asientoId}`);
-  }
-  const numerosAsientosTexto = listaNumeros.join(", ");
-
-  botonConfirmar.disabled = true;
-  mostrarEstado(estadoPago, "⏳ Procesando pago...", "exito");
+  bloquearAcciones(true);
+  mostrarEstado(estadoPago, "⏳ Procesando pago...");
 
   try {
     await procesarPago(totalFinal);
 
     sessionStorage.setItem(
       sessionKeyUltimaReserva,
-      JSON.stringify({
-        asientos: listaNumeros,
-        total: totalFinal,
-        cuotas: cantidadCuotas,
-        valorCuota,
-      })
+      JSON.stringify({ asientos: numerosAsientos, total: totalFinal, cuotas: cantidadCuotas, valorCuota })
     );
 
-    reservas.push(...carrito);
+    guardarReservasPorRuta(carrito);
     carrito = [];
+    cantidadPasajeros = 0;
+    actualizarContador();
     sincronizarEstado();
 
     renderizarAsientos(asientos);
     renderizarCarrito();
+    renderizarReservas();
 
     Swal.fire({
       icon: "success",
       title: "¡Reserva confirmada!",
       html: `
-        <p>Asientos: ${numerosAsientosTexto}</p>
+        <p>Asientos: ${numerosAsientos.join(", ")}</p>
         <p>Total: $${totalFinal}</p>
         <p>${cantidadCuotas} cuotas de $${valorCuota}</p>`,
       confirmButtonText: "Aceptar",
     });
   } catch (error) {
-    mostrarFeedback(estadoPago, `❌ ${error.message}`, "error");
-    notificar(`❌ No se pudo procesar el pago: ${error.message}`, "error");
+    Swal.fire({
+      icon: "error",
+      title: "No se pudo procesar el pago",
+      text: `${error.message}. Tu carrito sigue intacto, podés reintentar.`,
+    });
   } finally {
     limpiarEstado(estadoPago);
-    botonConfirmar.disabled = false;
+    bloquearAcciones(false);
   }
 }
 
@@ -381,25 +499,27 @@ async function reiniciarSistema() {
     cancelButtonText: "Cancelar",
   });
 
-  if (isConfirmed) {
-    localStorage.removeItem(storeKeyCarrito);
-    localStorage.removeItem(storeKeyAsientos);
-    localStorage.removeItem(storeKeyReservas);
-    sessionStorage.removeItem(sessionKeyUltimaReserva);
+  if (!isConfirmed) return;
 
-    carrito = [];
-    reservas = [];
-    limpiarFormulario();
+  vaciarStorage();
 
-    // Vuelve a pedir los asientos al JSON (ya sin estado guardado)
-    await iniciarSimulador();
-    notificar("Sistema reiniciado.", "exito");
-  }
+  // También se reinicia el estado en memoria
+  carrito = [];
+  asientos = [];
+  asientosPorRuta = {};
+  rutaActual = null;
+  cantidadPasajeros = 0;
+  actualizarContador();
+  limpiarFormulario();
+
+  await iniciarSimulador();
+  notificar("Sistema reiniciado.");
 }
 
+document.getElementById("btn-buscar-vuelos").addEventListener("click", buscarVuelos);
 botonConfirmar.addEventListener("click", confirmarReserva);
 botonAgregar.addEventListener("click", agregarAlCarrito);
 botonReiniciar.addEventListener("click", reiniciarSistema);
-
+selectCuotas.addEventListener("change", actualizarValorCuota);
+actualizarContador();
 iniciarSimulador();
-
