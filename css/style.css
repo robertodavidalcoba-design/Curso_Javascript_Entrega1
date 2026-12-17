@@ -174,32 +174,113 @@ button:disabled {
     color: inherit;
 }
 
-.toastify.toast-error {
-    background: #fee2e2;
-    color: #991b1b;
-    border: 1px solid #f87171;
-    border-left: 6px solid #dc2626;
-    border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
-    font-size: 0.9rem;
+
+#form-vuelos {
+    margin-top: 14px;
+    background-color: #ffffff;
+    border: 1px solid #dcdcdc;
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+#form-vuelos .campo {
+    flex: 1;
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+#form-vuelos .campo:last-child {
+    flex: 0 0 auto;
+}
+
+#form-vuelos button {
+    height: 35px;
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    #form-vuelos {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #form-vuelos .campo {
+        margin-bottom: 12px;
+    }
+
+    #form-vuelos .campo:last-child {
+        margin-bottom: 0;
+    }
+
+    #form-vuelos button {
+        width: 100%;
+    }
+}
+
+.campo-contador {
+    margin-bottom: 0;
+}
+
+.controles-contador {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.controles-contador button {
+    padding: 6px 10px;
+    line-height: 1;
+}
+
+#counter {
+    min-width: 24px;
+    text-align: center;
     font-weight: bold;
 }
 
+.toastify.toast-exito { background: #16a34a; }
+.toastify.toast-error { background: #dc2626; }
+.toastify.toast-info  { background: #2563eb; }
 
-.toastify.toast-exito {
-    background: #dcfce7;
-    color: #166534;
-    border: 1px solid #4ade80;
-    border-left: 6px solid #16a34a;
-    border-radius: 6px;
-    font-size: 0.9rem;
+input[readonly] {
+    background-color: #f1f5f9;
+    color: #475569;
 }
 
-.toastify.toast-info {
-    background: #dbeafe;
-    color: #1e40af;
-    border: 1px solid #93c5fd;
-    border-left: 6px solid #2563eb;
-    border-radius: 6px;
-    font-size: 0.9rem;
+#carrito-lista,
+#reservas-lista {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+#valor-cuota {
+    margin-bottom: 12px;
+    font-weight: bold;
+}
+#reservas-lista {
+    margin-top: 8px;
+}
+
+.columna h3 {
+    margin-top: 20px;
+    margin-bottom: 8px;
+}
+.titulo-reservas {
+    margin-top: 24px;
+}
+
+.titulo-con-logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logo-avion {
+    width: 48px;
+    height: 48px;
 }
