@@ -3,18 +3,49 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistema de Reservas de Vuelos-Correccion</title>
+    <title>Sistema de Reservas de Vuelos</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.css">
     <link rel="stylesheet" href="css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
+     <script src="js/datos.js" defer></script>
     <script src="js/main.js" defer></script>
 </head>
 <body>
     <header class="encabezado">
         <div id="aviso-info"></div>
-        <h1>Sistema de Reservas de Vuelos</h1>
-        <p>Tema: APIs, Peticiones y Librerías - Entrega 10</p>
+        <div class="titulo-con-logo">
+            <img src="assets/avion.svg" alt="Avión" class="logo-avion">
+            <h1>Sistema de Reservas de Vuelos</h1>
+        </div>
+        <form id="form-vuelos" >
+            <div class="campo">
+                <label for="origen-vuelo">Origen del vuelo</label>
+                <select id="origen-vuelo" name="origen">
+                    <option value="Salta" selected>Salta Capital</option>
+                </select>
+            </div>
+
+            <div class="campo">
+                <label for="destino-vuelo">Destino</label>
+                <select id="destino-vuelo" name="destino">
+                    <option value="Cordoba" selected>Cordoba Capital</option>
+                    <option value="Buenos Aires">Buenos Aires</option>
+                </select>
+            </div>
+
+            <div class="campo campo-contador">
+                <label for="counter">Cantidad de Pasajeros</label>
+                <div class="controles-contador">
+                    <button type="button" id="minus-button">-</button>
+                    <span id="counter">0</span>
+                    <button type="button" id="plus-button">+</button>
+                </div>
+            </div>
+            <div class="campo">
+                <button type="button" id="btn-buscar-vuelos">Buscar</button>
+            </div>
+        </form>
     </header>
 
     <main class="layout-tres-columnas">
@@ -80,10 +111,12 @@
                     <option value="6">6 cuotas</option>
                     <option value="12">12 cuotas</option>
                 </select>
+                <p id="valor-cuota"></p>
             </div>
             <button type="button" id="confirmar-reserva">Confirmar reserva</button>
             <button type="button" id="reiniciar-sistema" class="btn-reiniciar">Reiniciar sistema</button>
-            <div id="feedback-carrito"></div>
+            <h3 class="titulo-reservas">Reservas confirmadas</h3>
+            <ul id="reservas-lista"></ul>
         </section>
     </main>
 </body>
